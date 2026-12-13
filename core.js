@@ -4,7 +4,8 @@ export const DEFAULT_MODEL = 'gemini-3.1-flash-lite';
 export const DATA_KEY = 'flux.web.notes.v1';
 export const cleanTags = value => [...new Set((Array.isArray(value) ? value : String(value || '').split(/[,，、\n]/)).map(t => String(t).trim().slice(0, 30)).filter(Boolean))].slice(0, 12);
 const now = () => new Date().toISOString();
-const urlIn = body => body.match(/https?:\/\/[^\s<>"'）)]+/i)?.[0] || '';
+import './note-tools.js';
+const {urlIn, checkEdit} = globalThis.FluxNoteTools;
 const touch = n => Object.assign(n, {updatedAt: now(), localRevision: (n.localRevision || 0) + 1, dirty: true});
 export function validateNote(n) {
   if (!n || typeof n.id !== 'string' || !n.id || n.id.length > 100 || typeof n.body !== 'string' || !n.body.trim() || n.body.length > 30000 || typeof n.title !== 'string' || n.title.length > 160 || typeof n.summary !== 'string' || n.summary.length > 5000 || !Array.isArray(n.tags) || n.tags.length > 12 || n.tags.some(t => typeof t !== 'string' || t.length > 30) || !Number.isInteger(n.cloudVersion) || n.cloudVersion < 0 || !Number.isFinite(Date.parse(n.createdAt)) || !Number.isFinite(Date.parse(n.updatedAt))) throw new Error('紀錄格式不正確，原有資料已保留。');
@@ -37,6 +38,7 @@ export class NotesStore {
     if (body.length > 30000) throw new Error('每則最多 30,000 字，請拆成多則收錄。');
     return this.transaction(notes => {
       let note = notes.find(n => n.id === input.id);
+      checkEdit(note, input.base);
       if (input.id && !note) throw new Error('找不到這則紀錄。');
       const fresh = !note;
       if (fresh) { note = {id: crypto.randomUUID(), createdAt: now(), cloudVersion: 0, archived: false, summary: '', tags: [], manual: {}, title: body.split('\n')[0].slice(0,48)}; notes.push(note); }
@@ -51,6 +53,7 @@ export class NotesStore {
       }
       note.tags=cleanTags(classification.explicitTags(body,note.tags,note.manual.tags));
       if (!note.title) note.title = body.split('\n')[0].slice(0,48);
+      if (typeof input.archived === 'boolean') note.archived = input.archived;
       if (changed) { note.aiStatus = 'pending'; note.aiError = ''; }
       return touch(note);
     });
@@ -99,7 +102,8 @@ export class NotesStore {
       for (const n of incoming) {
         // Keep both if importing an existing ID with different contents.
         const existing = notes.find(x => x.id === n.id);
-        if (existing && existing.body === n.body && existing.title === n.title && existing.summary === n.summary && JSON.stringify(existing.tags) === JSON.stringify(n.tags) && existing.archived === n.archived) continue;
+        if (existing && existing.body === n.body && existing.title === n.title && existing.summary === n.summary && JSON.stringify(existing.tags) === JSON.stringify(n.tags) && existing.archived === n.archived &&
+            JSON.stringify(existing.manual) === JSON.stringify(n.manual)) continue;
         notes.push({...n, id: existing ? crypto.randomUUID() : n.id, cloudVersion: 0, dirty: true, localRevision: 1}); count++;
       }
       return count;

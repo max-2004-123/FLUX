@@ -124,7 +124,10 @@ function capture(event) {
     if(settings.autoSync && settings.syncUrl && settings.syncToken && navigator.onLine) void sync(true);
   }catch(e){report(e);}
 }
+let editorBase, editorArchived;
 function fillEditor(note){
+  editorBase=globalThis.FluxNoteTools.editBase(note);
+  editorArchived=note.archived;
   $('edit-title').value=note.title;$('edit-body').value=note.body;$('edit-summary').value=note.summary;$('edit-tags').value=note.tags.join('，');
   $('restore-reminder').hidden=!note.manual?.reminderRemoved||note.archived||note.manual?.deleted||!note.tags.includes('提醒');
   $('delete-note').textContent=note.manual?.deleted?'還原紀錄':'刪除紀錄';$('archive-note').hidden=Boolean(note.manual?.deleted);
@@ -134,9 +137,17 @@ function fillEditor(note){
   if(note.aiError)p.append(document.createElement('br'),document.createTextNode(note.aiError));editorDirty=false;
 }
 function openEditor(id){try{const n=store.get(id);if(!n)return;editingId=id;fillEditor(n);$('note-dialog').showModal();}catch(e){report(e);}}
-function saveEditor(){
+function saveEditor(archive=false){
   if(!editingId)return;
-  return store.save({id:editingId,body:$('edit-body').value,title:$('edit-title').value,summary:$('edit-summary').value,tags:$('edit-tags').value});
+  const fields={body:$('edit-body').value,title:$('edit-title').value,summary:$('edit-summary').value,tags:$('edit-tags').value};
+  if(archive) fields.archived=!editorArchived;
+  try{return store.save({...fields,id:editingId,base:editorBase});}
+  catch(error){
+    if(!globalThis.FluxNoteTools.offerCopy(error))throw error;
+    const copy=store.save(fields);
+    editingId=copy.id;
+    return copy;
+  }
 }
 function closeEditor(){if(editorDirty && !confirm('尚未儲存修改，要先關閉嗎？'))return;$('note-dialog').close();editingId=null;editorDirty=false;}
 function queueAI(snapshot){
@@ -160,21 +171,17 @@ async function sync(quiet=false){
   if(!navigator.onLine){if(!quiet)toast('目前離線，連網後再同步。',true);return;}
   if(!settings.syncUrl || !settings.syncToken){if(!quiet){switchView('settings',true);toast('先填入 Google 同步網址與密語。');}return;}
   syncBusy=true;$('sync-button').disabled=true;$('sync-button').classList.add('spinning');
-  let copies=0;
+  const connection={...settings};
   try{
-    for(let batch=0;batch<10;batch++){
-      const pending=store.all().filter(n=>n.dirty).slice(0,100),data=await synchronize(pending,{...settings});copies+=store.merge(pending,data);
-      if(!store.all().some(n=>n.dirty))break;
-      // Stop if a server returns no progress instead of looping forever.
-      if(!data.accepted.length && !data.conflicts.length)break;
-    }
+    const result=await globalThis.FluxNoteTools.syncBatches(store, batch=>synchronize(batch,connection),
+      (batch,data)=>store.merge(batch,data));
     settings.lastSync=new Date().toISOString();
     const {geminiKey,syncToken,...prefs}=settings;localStorage.setItem(PREFS,JSON.stringify(prefs));
     $('last-sync').textContent=`上次同步：${new Date(settings.lastSync).toLocaleString('zh-TW')}`;
-    const remaining=store.all().filter(n=>n.dirty).length;
-    if(copies)toast(`同步完成，已保留 ${copies} 份衝突副本。`);
-    else if(remaining)toast(`已同步，還有 ${remaining} 則變更待同步。`);
-    else if(!quiet)toast('同步完成。');
+    if(result.message){
+      $('last-sync').textContent+=' · '+result.message;
+      toast(result.message,Boolean(result.remaining));
+    }else if(!quiet)toast('同步完成。');
     render();
   }catch(e){report(e);}finally{syncBusy=false;$('sync-button').disabled=false;$('sync-button').classList.remove('spinning');}
 }
@@ -199,7 +206,7 @@ $('close-dialog').addEventListener('click',closeEditor);$('note-dialog').addEven
 $('edit-form').addEventListener('input',()=>{editorDirty=true;});
 $('edit-form').addEventListener('submit',e=>{e.preventDefault();try{const saved=saveEditor();editorDirty=false;closeEditor();render();toast('修改已儲存。');calendar.offer(saved);if(settings.autoSync&&navigator.onLine)void sync(true);}catch(error){report(error);}});
 $('delete-note').addEventListener('click',()=>{try{const n=store.get(editingId);if(!n)return;store.trash(n.id,!n.manual?.deleted);editorDirty=false;closeEditor();render();toast(n.manual?.deleted?'紀錄已還原。':'已移到垃圾桶，可隨時還原。');if(settings.autoSync&&navigator.onLine)void sync(true);}catch(e){report(e);}});
-$('archive-note').addEventListener('click',()=>{try{const n=saveEditor();if(!n)return;store.change(n.id,{archived:!n.archived});editorDirty=false;closeEditor();render();toast(n.archived?'紀錄已還原。':'紀錄已封存，可在封存頁還原。');if(settings.autoSync&&navigator.onLine)void sync(true);}catch(e){report(e);}});
+$('archive-note').addEventListener('click',()=>{try{const n=saveEditor(true);if(!n)return;editorDirty=false;closeEditor();render();toast(n.archived?'紀錄已封存，可在封存頁還原。':'紀錄已還原。');if(settings.autoSync&&navigator.onLine)void sync(true);}catch(e){report(e);}});
 $('ai-note').addEventListener('click',()=>{if(!settings.geminiKey){toast('先到設定貼上 Gemini API 金鑰。',true);return;}if(!navigator.onLine){toast('AI 整理需要網路連線。',true);return;}try{const n=saveEditor();if(n){fillEditor(n);queueAI(n);toast('原文已保存，開始整理。');}}catch(e){report(e);}});
 $('calendar-note').addEventListener('click',()=>{try{const n=saveEditor();if(!n)return;editorDirty=false;closeEditor();render();calendar.open(n);if(settings.autoSync&&navigator.onLine)void sync(true);}catch(e){report(e);}});
 $('export-button').addEventListener('click',exportNotes);$('import-button').addEventListener('click',()=>$('import-file').click());

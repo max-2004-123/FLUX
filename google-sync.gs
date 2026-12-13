@@ -79,7 +79,7 @@ function sameContent(a, b) {
   return ['id', 'title', 'body', 'summary', 'url', 'tags', 'archived', 'createdAt', 'updatedAt', 'manual', 'aiStatus', 'aiError'].every(k => JSON.stringify(a[k]) === JSON.stringify(b[k]));
 }
 function json(value) { return ContentService.createTextOutput(JSON.stringify(value)).setMimeType(ContentService.MimeType.JSON); }
-function doGet() { return json({ ok: true, service: 'FLUX', version: 3, revision: '0.7.0', capabilities: ['sync', 'calendar.list', 'calendar.create', 'transfer.list', 'transfer.start', 'capture.link'] }); }
+function doGet() { return json({ ok: true, service: 'FLUX', version: 3, revision: '0.9.8', capabilities: ['sync', 'calendar.list', 'calendar.create', 'transfer.list', 'transfer.start', 'capture.link'] }); }
 
 function calendarService() {
   if (typeof Calendar === 'undefined') throw new Error('請在 Apps Script 的「服務」啟用 Google Calendar API，執行 authorizeCalendar 完成授權，再部署新版本。');

@@ -57,7 +57,37 @@ export function renderReminderBoard(notes, settings, actions) {
   if(!editing.size)grid.replaceChildren(...cards);else{for(const node of cards)if(!node.isConnected)grid.append(node);for(const node of [...grid.children])if(!cards.includes(node))node.remove();}
 }
 export function mountSticky(api) {
-  let running=false,again=false;
-  async function refresh(){if(document.querySelector('#sticky-root .paper-wrap[data-editing="true"]'))return;if(running){again=true;return;}running=true;try{do{again=false;const state=await api.stickyState();document.getElementById('sticky-root').replaceChildren(paper(state.note,{check:(key,done)=>api.stickyCheck(key,done),edit:()=>api.stickyEdit(),save:input=>api.stickySave(input),refresh,close:()=>api.stickyClose(),remove:()=>api.stickyRemove(),pin:value=>api.stickyPin(value),resize:size=>api.stickyResize(size),pinned:state.pinned}));}while(again);}catch(e){const root=document.getElementById('sticky-root');root.textContent='便條暫時無法更新，請重新開啟桌面便條紙。';}finally{running=false;}}
-  api.onChange(()=>void refresh());void refresh();
+  const root = document.getElementById('sticky-root');
+  const isEditing = () => root.querySelector('[data-editing="true"]') !== null;
+  let running = false, again = false;
+  async function refresh() {
+    if (isEditing()) return;
+    if (running) { again = true; return; }
+    running = true;
+    try {
+      do {
+        again = false;
+        const {note, pinned} = await api.stickyState();
+        // The user can open the editor while the main process is replying.
+        if (isEditing()) return;
+        root.replaceChildren(paper(note, {
+          check: (key, done) => api.stickyCheck(key, done),
+          edit: () => api.stickyEdit(),
+          save: input => api.stickySave(input),
+          refresh,
+          close: () => api.stickyClose(),
+          remove: () => api.stickyRemove(),
+          pin: value => api.stickyPin(value),
+          resize: size => api.stickyResize(size),
+          pinned
+        }));
+      } while (again);
+    } catch {
+      if (!isEditing()) root.textContent = '便條暫時無法更新，請重新開啟桌面便條紙。';
+    } finally {
+      running = false;
+    }
+  }
+  api.onChange(() => void refresh());
+  void refresh();
 }

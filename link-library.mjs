@@ -1,3 +1,4 @@
+import './note-tools.js';
 const el=(tag,cls,text)=>{const n=document.createElement(tag);if(cls)n.className=cls;if(text!==undefined)n.textContent=text;return n;};
 export const isDigest=n=>Array.isArray(n.manual?.fluxDigestSources)||Boolean(n.tags?.includes('連結小報'));
 export const isLinkCollection=n=>Boolean(n.url)||isDigest(n);
@@ -37,7 +38,7 @@ export function mountLinkLibrary({root,getNotes,edit,openLink,report}){
     if(tab==='digests'){const reading=el('details','digest-reading');reading.append(el('summary','','閱讀今日介紹'),el('div','digest-body',n.body));row.append(reading);}
     else {row.append(el('p','link-description',n.summary||'尚無介紹，可在每日小報閱讀彙整。'),el('small','link-url',n.url),el('small','link-state',processed.has(n.id)?'已收錄至小報':'尚無對應小報'));}
     const actions=el('div','link-actions'),editButton=el('button','',tab==='digests'?'編輯小報':'編輯收藏');editButton.onclick=()=>run(()=>edit(n.id));actions.append(editButton);
-    const urls=tab==='digests'?[...new Set([...(n.body||'').matchAll(/https?:\/\/[^\s<>"'）)]+/g)].map(m=>m[0]))]:[n.url];
+    const urls=tab==='digests'?[...new Set(globalThis.FluxNoteTools.urlsIn(n.body || ''))]:[n.url];
     for(const [i,url] of urls.entries()){try{if(!['http:','https:'].includes(new URL(url).protocol))continue;}catch{continue;}const b=el('button','',tab==='digests'?`來源 ${i+1} ↗`:'開啟原文 ↗');b.title=url;b.onclick=()=>run(()=>openLink(url));actions.append(b);}
     row.append(actions);group.append(row);
    }
